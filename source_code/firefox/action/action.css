@@ -1,154 +1,244 @@
-/* Light mode (default) */
+:root {
+    color-scheme: light dark;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --surface: #fff;
+    --subtle: #f7f8fa;
+    --border: #dcdfe6;
+    --text: #1a1d21;
+    --muted: #5f6672;
+    --accent: #1967d2;
+    --accent-soft: #e8f0fe;
+    --hover: #eef1f6;
+    --danger: #a4212c;
+    --danger-soft: #fce8eb;
+    --radius: 7px;
+    --duration: 120ms;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --surface: #1e1f22;
+        --subtle: #282a2e;
+        --border: #3c4048;
+        --text: #e8eaed;
+        --muted: #b6bdc9;
+        --accent: #8ab4f8;
+        --accent-soft: #263b59;
+        --hover: #343841;
+        --danger: #ffb4b9;
+        --danger-soft: #4a292e;
+    }
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
 body {
+    width: min(288px, 100vw);
     margin: 0;
-    padding: 10px;
-    min-width: 500px;
-    background-color: #ffffff;
-    /* Light background */
-    color: #000000;
-    /* Dark text */
+    padding: 0.625rem;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
 }
 
-a {
-    display: block;
-    margin: 5px 0;
-    text-decoration: none;
-    color: #000000;
-    margin-left: 10px;
-    font-size: 16px;
-}
-
-a:hover {
-    color: #cdcdcd;
-}
-
-#empty {
+#empty,
+#popupAll:empty {
     display: none;
-    /* Hide by default */
+}
+
+#links:not(:empty) {
+    animation: action-enter var(--duration) ease-out both;
+}
+
+@keyframes action-enter {
+    from {
+        opacity: 0;
+        transform: translateY(3px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+hr {
+    margin: 0.5rem 0;
+    border: 0;
+    border-block-start: 1px solid var(--border);
 }
 
 .link-container {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
-    margin-bottom: 10px;
-    /* Adds some space between each link */
-    justify-content: space-between; /* Evenly distribute space between the links */
-    width: 100%;
+    gap: 0.25rem;
+    padding: 0.15rem;
+    border-radius: var(--radius);
+}
+
+.link-container + .link-container {
+    margin-block-start: 0.15rem;
+}
+
+.link-container:hover,
+.link-container:focus-within {
+    background: var(--subtle);
+}
+
+.link-container:first-child {
+    align-items: stretch;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 0;
+}
+
+.link-container:first-child:hover,
+.link-container:first-child:focus-within {
+    background: transparent;
+}
+
+.link-container a,
+.remove-button {
+    min-width: 0;
+    min-height: 2rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    color: var(--text);
+    transition: background-color var(--duration), color var(--duration), transform var(--duration);
 }
 
 .link-container a {
-    flex-grow: 1;
+    display: flex;
+    align-items: center;
+    padding: 0.3rem 0.45rem;
     text-decoration: none;
-    color: #000;
-    /* Customize the link color */
+}
+
+.link-container .remove-button + a {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.link-container .remove-button + a:focus-visible {
+    white-space: normal;
 }
 
 .link-container a:hover {
-    color: #cdcdcd;
-    /* Ensure the hover color is applied */
+    background: var(--hover);
+    color: var(--accent);
+}
+
+.link-container a:active,
+.remove-button:active {
+    transform: scale(0.98);
+}
+
+.link-container :is(.left-link, .center-link, .right-link) {
+    justify-content: center;
+    font-size: 0.75rem;
+    padding-inline: 0.25rem;
+    border-color: var(--border);
+    background: var(--subtle);
+    font-weight: 600;
+    text-align: center;
 }
 
 .link-container .left-link {
-    text-align: left; /* Align the first link to the left */
-    flex: 1; /* Allow it to take available space */
+    background: var(--accent-soft);
+    color: var(--accent);
 }
 
-.link-container .center-link {
-    text-align: center; /* Center the middle link */
-    flex: 1; /* Allow it to take available space */
+.link-container .center-link:hover {
+    background: var(--danger-soft);
+    color: var(--danger);
 }
 
+/* The action script adds a left margin intended for the old flex layout. */
 .link-container .right-link {
-    text-align: right; /* Align the last link to the right */
-    flex: 1; /* Allow it to take available space */
+    margin-left: 0 !important;
 }
 
-.link-container .remove-button {
+.remove-button {
     position: relative;
-    width: 12px;
-    /* Set the size of the button */
-    height: 12px;
-    margin-left: 10px;
-    /* Space between link and button */
-    background-color: #ffffff;
-    /* Customize the button color */
-    color: #fff;
-    border: none;
-    border-radius: 50%;
+    width: 2rem;
+    padding: 0;
+    background: transparent;
+    color: var(--muted);
     cursor: pointer;
 }
 
-.link-container .remove-button::before,
-.link-container .remove-button::after {
-    content: '';
+.remove-button::before,
+.remove-button::after {
     position: absolute;
-    width: 2px;
-    height: 12px;
-    background-color: black;
-    /* Color of the X icon */
-    top: 0;
+    top: 50%;
     left: 50%;
-    transform: translateX(-50%);
+    width: 12px;
+    height: 1.5px;
+    border-radius: 1px;
+    background: currentColor;
+    content: "";
+    transform: translate(-50%, -50%) rotate(45deg);
 }
 
-.link-container .remove-button::before {
-    transform: translateX(-50%) rotate(45deg);
-    /* Rotate the first line to create the X */
+.remove-button::after {
+    transform: translate(-50%, -50%) rotate(-45deg);
 }
 
-.link-container .remove-button::after {
-    transform: translateX(-50%) rotate(-45deg);
-    /* Rotate the second line to create the X */
+.remove-button:hover {
+    background: var(--danger-soft);
+    color: var(--danger);
 }
 
-.link-container .remove-button:hover {
-    background-color: #e2e2e2;
-    /* Darker color on hover */
+#keep-links-container {
+    min-height: 2.25rem;
+    padding: 0.25rem 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--subtle);
 }
 
+#keep-links-checkbox {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
 
-/* Dark mode */
-@media (prefers-color-scheme: dark) {
-    body {
-        background-color: #1e1e1e;
-        /* Dark background */
-        color: #ffffff;
-        /* Light text */
+#keep-links-container label {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    min-width: 0;
+    min-height: 1.6rem;
+    cursor: pointer;
+}
+
+:is(a, button, input):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #links:not(:empty) {
+        animation: none;
     }
 
-    a {
-        color: #ffffff;
+    .link-container a,
+    .remove-button {
+        transition: none;
     }
 
-    a:hover {
-        color: #cdcdcd;
-    }
-
-    .link-container a {
-        color: #ffffff;
-        /* Light link color */
-    }
-
-    .link-container a:hover {
-        color: #cdcdcd;
-        /* Light hover color */
-    }
-
-    .link-container .remove-button {
-        background-color: #1e1e1e;
-        /* Dark button color */
-        color: #ffffff;
-    }
-
-    .link-container .remove-button:hover {
-        background-color: #6c6c6c;
-        /* Darker hover color */
-    }
-
-
-    .link-container .remove-button::before,
-    .link-container .remove-button::after {
-        background-color: #ffffff;
-        /* Color of the X icon */
+    .link-container a:active,
+    .remove-button:active {
+        transform: none;
     }
 }

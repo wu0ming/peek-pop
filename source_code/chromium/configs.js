@@ -22,6 +22,8 @@ export  const configs = {
     'blurRemoval': true,
 
     'popupWindowsInfo': {},
+    'previewReuseMinutes': 5,
+    'previewProfiles': { defaultProfile: 'current', rules: [] },
     'windowType': 'popup',
 
     'rememberPopupSizeAndPosition': false,

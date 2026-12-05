@@ -1,4 +1,10 @@
 {
+  "previewSettingsTitle": { "message": "预览行为" },
+  "previewReuseLabel": { "message": "保留预览窗口（分钟）" },
+  "previewReuseHelp": { "message": "可填 0–60。设为 0 时立即关闭。点击系统关闭按钮也会直接关闭窗口。" },
+  "previewSave": { "message": "保存预览设置" },
+  "previewSettingsSaved": { "message": "预览设置已保存。" },
+  "previewSettingsFailed": { "message": "预览设置更新失败。" },
     "popAction": {
         "message": "弹出插件图标的页面"
     },

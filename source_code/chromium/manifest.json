@@ -35,13 +35,20 @@
       "run_at": "document_start",
       "match_about_blank": true,
       "all_frames": true
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["preview-settings.js"],
+      "run_at": "document_start"
     }
   ],
   "permissions": [
     "contextMenus",
+    "alarms",
     "storage",
     "tabs"
   ],
+  "optional_permissions": ["nativeMessaging"],
   "host_permissions": [
     "<all_urls>"
   ],

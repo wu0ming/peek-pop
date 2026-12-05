@@ -1,4 +1,10 @@
 {
+  "previewSettingsTitle": { "message": "Preview behavior" },
+  "previewReuseLabel": { "message": "Keep preview window for (minutes)" },
+  "previewReuseHelp": { "message": "From 0 to 60. Use 0 to close the window immediately. The system close button always closes it." },
+  "previewSave": { "message": "Save preview settings" },
+  "previewSettingsSaved": { "message": "Preview settings saved." },
+  "previewSettingsFailed": { "message": "Could not update preview settings." },
     "popAction": {
         "message": "Open add-on icon popup"
     },

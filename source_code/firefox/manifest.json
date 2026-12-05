@@ -25,6 +25,7 @@
   ],
   "permissions": [
     "contextMenus",
+    "alarms",
     "storage",
     "tabs",
     "cookies",

@@ -2,6 +2,8 @@
 </div>
 <h1 align="center">Peek Pop</h1>
 
+窗口复用、Windows 独立扩展配置与预览设置面板见 [二次开发与安装说明](preview-next.md)。
+
 <div align="center">
 
 <a href="https://github.com/u-Sir/peek-pop/releases/latest">

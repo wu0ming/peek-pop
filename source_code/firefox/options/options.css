@@ -1,321 +1,598 @@
-.searchOptions {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    white-space: nowrap;
-    margin-bottom: 10px;
-    /* Vertical spacing between rows */
+:root {
+    color-scheme: light dark;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --canvas: #f7f8fa;
+    --surface: #fff;
+    --subtle: #f7f8fa;
+    --border: #dcdfe6;
+    --control-border: #838b97;
+    --text: #1a1d21;
+    --muted: #5f6672;
+    --accent: #1967d2;
+    --on-accent: #fff;
+    --accent-hover: #185abc;
+    --accent-soft: #e8f0fe;
+    --hover: #eef1f6;
+    --danger: #a4212c;
+    --danger-soft: #fce8eb;
+    --success: #218148;
+    --radius: 8px;
+    --duration: 120ms;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --canvas: #1e1f22;
+        --surface: #282a2e;
+        --subtle: #1e1f22;
+        --border: #3c4048;
+        --control-border: #747d8b;
+        --text: #e8eaed;
+        --muted: #b6bdc9;
+        --accent: #8ab4f8;
+        --on-accent: #172945;
+        --accent-hover: #aecbfa;
+        --accent-soft: #263b59;
+        --hover: #343841;
+        --danger: #ffb4b9;
+        --danger-soft: #4a292e;
+        --success: #81c995;
+    }
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: var(--canvas);
+    color: var(--text);
+    font-size: 0.875rem;
+    line-height: 1.5;
 }
 
 .options-page {
-    width: 100%;
-    margin: 0 auto;
+    width: min(100%, 46rem);
+    margin-inline: auto;
+    padding: 1.75rem clamp(0.75rem, 3vw, 1.5rem) 2rem;
+    overflow-wrap: anywhere;
 }
 
 .tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.25rem;
+    margin: 0 0 1rem;
+    padding: 0.25rem;
     list-style: none;
-    padding: 0;
-    margin: 0;
-    display: flex;
-    border-bottom: none;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
 }
 
 .tab-link {
-    padding: 10px 0;
-    /* Adjust padding if needed */
-    width: 25%;
-    cursor: pointer;
-    background: #f9f9f9;
-
-    border: 0px solid #ccc;
-    border-radius: 15px 15px 15px 15px;
-    /* Top-left and top-right corners rounded */
-    transition: background-color 0.3s ease;
-    margin-right: 0px;
+    display: block;
+    padding: 0.6rem 0.45rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    color: var(--muted);
+    font-weight: 600;
     text-align: center;
-    /* Center-align the text inside each tab link */
+    line-height: 1.35;
+    cursor: pointer;
+    transition: background-color var(--duration), color var(--duration), transform var(--duration);
+}
+
+.tab-link:hover {
+    background: var(--hover);
+    color: var(--text);
 }
 
 .tab-link.active {
-    background: #ffffff;
-    font-weight: bold;
+    border-color: var(--border);
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+
+.tabs .green-dot {
+    width: 6px;
+    height: 6px;
+    margin-inline-end: 0.35rem;
+    background: var(--success);
+    transition: opacity var(--duration), transform var(--duration);
 }
 
 .tab-content {
     display: none;
-    padding: 20px;
-    border: none;
-    background: #fff;
 }
 
 .tab-content.active {
     display: block;
+    animation: options-enter var(--duration) ease-out both;
 }
 
-/* Basic Button Style */
-button {
-    background-color: #cccccc;
-    /* Green background */
-    color: white;
-    /* White text */
-    padding: 5px 10px;
-    /* Padding around the text */
-    border: none;
-    /* Remove border */
-    border-radius: 4px;
-    /* Rounded corners */
-    cursor: pointer;
-    /* Pointer cursor on hover */
-    font-size: 14px;
-    /* Font size */
-    transition: background-color 0.3s ease;
-    /* Smooth transition */
+@keyframes options-enter {
+    from {
+        opacity: 0;
+        transform: translateY(3px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
 }
 
-/* Hover State */
-button:hover {
-    background-color: #8b8b8b;
-    /* Darker green on hover */
-}
-
-/* Active State */
-button:active {
-    background-color: #767676;
-    /* Even darker green on click */
-    transform: translateY(2px);
-    /* Slightly move down when clicked */
-}
-
-/* Disabled State */
-button:disabled {
-    background-color: #cccccc;
-    /* Gray background */
-    color: #666666;
-    /* Darker gray text */
-    cursor: not-allowed;
-    /* Not allowed cursor */
-    opacity: 0.6;
-    /* Slightly transparent */
+.group,
+.group-nobackground {
+    min-width: 0;
+    padding: clamp(0.875rem, 3vw, 1.125rem);
+    border: 1px solid var(--border);
+    border-radius: 12px;
 }
 
 .group {
-    padding: 0 10px;
-    background-color: #f9f9f9a6;
-    border-radius: 10px;
+    background: var(--surface);
 }
 
 .group-nobackground {
-    padding: 0 10px;
+    background: var(--subtle);
 }
 
-/* General Option Styling */
+.tab-content > :is(.group, .group-nobackground, .row)
+    + :is(.group, .group-nobackground, .row) {
+    margin-block-start: 0.875rem;
+}
+
+.group-nobackground > a {
+    display: inline-grid;
+    width: 2.25rem;
+    height: 2.25rem;
+    place-items: center;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--muted);
+    vertical-align: middle;
+}
+
+.group-nobackground > a:hover {
+    background: var(--hover);
+    color: var(--accent);
+}
+
+.group-nobackground > a svg :is(path, g)[fill]:not([fill="none"]) {
+    fill: currentColor;
+}
+
+.group-nobackground > button {
+    margin: 0.2rem 0.25rem 0.2rem 0;
+}
+
+h3,
+h4,
+h6 {
+    margin: 0 0 0.55rem;
+    line-height: 1.35;
+    font-weight: 650;
+}
+
+h3 {
+    font-size: 1.05rem;
+}
+
+h4,
+h6 {
+    font-size: 0.875rem;
+}
+
+p {
+    margin: 0.5rem 0;
+}
+
+p:empty {
+    display: none;
+}
+
+hr {
+    margin: 0.875rem 0;
+    border: 0;
+    border-block-start: 1px solid var(--border);
+}
+
 .option {
-    padding: 0px;
-    padding-bottom: 6px;
+    min-width: 0;
+    margin-block: 0.4rem;
 }
 
-.option-label :hover {
+.option > label:has(> input[type="checkbox"]) {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    width: fit-content;
+    max-width: 100%;
+    min-height: 1.75rem;
+    padding-block: 0.2rem;
+}
+
+.option > label:has(> input[type="number"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+label:has(> input[type="checkbox"]:enabled),
+input[type="radio"]:enabled + label {
     cursor: pointer;
 }
 
-
-.options-page {
-    max-width: 700px;
+label:has(> input[type="checkbox"]:disabled),
+input[type="radio"]:disabled + label {
+    color: var(--muted);
 }
 
 .option output {
-    vertical-align: -0.5px;
-    /* Aligns the output element vertically */
     display: inline-block;
-    /* Ensures the output element respects the vertical alignment */
-    /* Add any additional styling you want for the output */
+    min-width: 2.5ch;
+    margin-inline-start: 0.3rem;
+    padding-inline: 0.4rem;
+    border-radius: 4px;
+    background: var(--subtle);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
 }
 
-/* Align text with radio buttons and checkboxes */
-input[type="radio"],
-input[type="checkbox"] {
-    margin-left: 0px;
-    margin-right: 8px;
-    cursor: pointer;
-}
-
-input[type="range"] {
-    margin-left: -1px;
-}
-
-/* For labels following a radio button */
-input[type="radio"]+label {
-    vertical-align: 4%;
-    margin-right: 10px;
-    cursor: pointer;
-}
-
-/* For labels following a checkbox */
-input[type="checkbox"]+label {
-    vertical-align: 4%;
-    margin-right: 20px;
-    cursor: pointer;
-}
-
-/* Align only the modifiedKey label */
-.align-label {
-    margin-left: 0px;
-    padding-bottom: 6px;
-    display: inline-block;
-}
-
-.align-label-1 {
-    margin-left: 0px;
-    margin-right: 10px;
-    margin-bottom: 1px;
-    vertical-align: middle;
-    padding-bottom: 6px;
-    display: inline-block;
-}
-
-/* Input and Textarea Styling */
-input[type="text"],
-input[type="number"],
-textarea {
-    min-width: 40%;
-    white-space: nowrap;
-}
-
-input[type="number"] {
-    min-width: 5%;
-}
-
-textarea {
-    min-width: 500px;
-    width: 100%;
-    box-sizing: border-box;
-    /* Ensure the textarea takes the full width */
-    margin-top: 5px;
-    font-size: 14px;
-    resize: vertical;
-    /* Allow vertical resize */
+.option output:empty {
+    display: none;
 }
 
 .row {
-    display: flex;
-    gap: 10px;
-    /* space between the two blocks */
-    align-items: left;
-    /* vertical alignment */
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: 0.75rem;
 }
 
 .block {
-    flex: 1;
-    /* each block takes equal width */
+    min-width: 0;
+}
+
+.tab-content > .row > .block > .group {
+    height: 100%;
+}
+
+.align-label,
+.align-label-1 {
+    display: inline-block;
+    margin-block-end: 0.25rem;
+    font-weight: 600;
+}
+
+.window-type {
     display: flex;
-    flex-direction: column;
-    /* stack title and options vertically */
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem 0.5rem;
+    margin-block: 0.35rem 0.65rem;
 }
 
-.block>.option {
-    flex: 1;
-    /* make both blocks take equal width */
-    min-width: 100px;
-    /* optional minimum width */
+.window-type > .align-label-1 {
+    flex-basis: 100%;
 }
 
+.keySelection {
+    margin-block: 0.5rem;
+}
 
-#option :hover,
-#doubleClickToSwitchOption :hover,
-#doubleClickAsClickOption :hover,
-#hoverImgSearchOption :hover,
-#imgSearchOption :hover {
+.searchOptions {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    min-height: 2rem;
+    margin: 0.2rem 0.25rem 0.2rem 0;
+    padding: 0.2rem 0.55rem;
+    gap: 0.35rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--subtle);
+    vertical-align: middle;
+}
+
+.searchOptions:has(input:checked) {
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+
+button,
+input,
+select,
+textarea {
+    font: inherit;
+}
+
+:is(button, input, select, textarea, a, .tab-link):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+input:is([type="radio"], [type="checkbox"], [type="range"]) {
+    accent-color: var(--accent);
+}
+
+input:is([type="radio"], [type="checkbox"]) {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    vertical-align: -0.17em;
+}
+
+.option input[type="checkbox"] {
+    margin-block-start: 0.19rem;
+}
+
+input:is([type="radio"], [type="checkbox"]):enabled,
+input[type="range"]:enabled {
     cursor: pointer;
 }
 
-/* Dark Mode */
-@media (prefers-color-scheme: dark) {
-    body {
-        background-color: #1c1c1c;
-        color: #b0b0b0;
+input[type="radio"] + label {
+    margin-inline: 0.2rem 0.7rem;
+}
+
+:is(.searchOptions, .window-type) input[type="radio"] + label {
+    margin-inline-start: 0;
+}
+
+input[type="range"] {
+    display: block;
+    width: min(100%, 22rem);
+    min-height: 2rem;
+    margin: 0;
+}
+
+:where(input:not([type]), input[type="text"], input[type="number"], select, textarea) {
+    min-width: 0;
+    max-width: 100%;
+    min-height: 2.25rem;
+    padding: 0.38rem 0.62rem;
+    border: 1px solid var(--control-border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    transition: border-color var(--duration);
+}
+
+:where(input:not([type]), input[type="text"], input[type="number"], select, textarea):focus {
+    border-color: var(--accent);
+}
+
+input::placeholder,
+textarea::placeholder {
+    color: var(--muted);
+    opacity: 1;
+}
+
+input:not([type]),
+input[type="text"],
+textarea {
+    width: 100%;
+}
+
+input[type="number"] {
+    width: 6.5rem;
+    font-variant-numeric: tabular-nums;
+}
+
+textarea {
+    display: block;
+    min-height: 6rem;
+    margin-block-start: 0.35rem;
+    resize: vertical;
+}
+
+button {
+    max-width: 100%;
+    min-height: 2.25rem;
+    padding: 0.38rem 0.75rem;
+    border: 1px solid var(--control-border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    transition: background-color var(--duration), color var(--duration), transform var(--duration);
+}
+
+button:enabled:hover {
+    background: var(--hover);
+}
+
+button:enabled:active,
+.tab-link:active {
+    transform: scale(0.98);
+}
+
+:is(button, input, select, textarea):disabled {
+    cursor: not-allowed;
+    opacity: 0.68;
+}
+
+/* The reset handler supplies a green background as confirmation. */
+#removePopupSizeAndPositionInfo[style*="background-color"] {
+    border-color: transparent;
+    color: #fff;
+}
+
+a {
+    color: var(--accent);
+    text-underline-offset: 0.16em;
+}
+
+.preview-settings {
+    border-block-start: 2px solid var(--accent);
+}
+
+.preview-settings > h3 {
+    margin-block-end: 0.8rem;
+}
+
+.preview-settings-form,
+.preview-profile-panel {
+    display: grid;
+    gap: 0.5rem;
+}
+
+.preview-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(6.5rem, 11rem);
+    align-items: center;
+    gap: 0.35rem 1rem;
+    font-weight: 600;
+}
+
+.preview-field input {
+    justify-self: end;
+    font-weight: 400;
+}
+
+.preview-help {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.8125rem;
+}
+
+.preview-profile-panel[hidden] {
+    display: none;
+}
+
+.preview-profile-panel {
+    margin-block-start: 0.45rem;
+    padding-block-start: 0.8rem;
+    border-block-start: 1px solid var(--border);
+}
+
+.preview-rules-heading,
+.preview-settings-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+}
+
+.preview-rules-heading {
+    justify-content: space-between;
+    margin-block-start: 0.45rem;
+}
+
+.preview-rules-heading h4 {
+    margin: 0;
+}
+
+#previewRules {
+    display: grid;
+    gap: 0.5rem;
+}
+
+#previewRules:empty {
+    display: none;
+}
+
+.preview-rule {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    padding: 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--subtle);
+    animation: options-enter var(--duration) ease-out both;
+}
+
+.preview-rule button {
+    color: var(--danger);
+}
+
+.preview-rule button:enabled:hover {
+    background: var(--danger-soft);
+}
+
+.preview-guide {
+    justify-self: start;
+}
+
+.preview-settings-actions {
+    margin-block-start: 0.35rem;
+    padding-block-start: 0.65rem;
+    border-block-start: 1px solid var(--border);
+}
+
+.preview-save {
+    border-color: transparent;
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+.preview-save:enabled:hover {
+    background: var(--accent-hover);
+}
+
+#previewSettingsStatus {
+    flex: 1 1 10rem;
+    min-width: 0;
+    min-height: 20px;
+    color: var(--muted);
+    font-size: 0.8125rem;
+}
+
+@media (max-width: 34rem) {
+    .options-page {
+        padding-block-start: 0.75rem;
     }
 
-    .option {
-        color: #b0b0b0;
-    }
-
-    .option output {
-        background-color: #2c2c2c;
-        color: #b0b0b0;
-    }
-
-    input[type="text"],
-    input[type="number"],
-    textarea {
-        background-color: #2c2c2c;
-        color: #b0b0b0;
-        border: 1px solid #444;
-    }
-
-    textarea {
-        border: 1px solid #444;
-    }
-
-    /* Dark Mode for Tabs */
     .tabs {
-        border-bottom: none;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .tab-link {
-        background: #2c2c2c;
-        color: #b0b0b0;
+    .row,
+    .preview-field,
+    .preview-rule {
+        grid-template-columns: minmax(0, 1fr);
     }
 
-    .tab-link:hover {
-        background: #3c3c3c;
+    .preview-field input {
+        justify-self: start;
     }
 
-    .tab-link.active {
-        background: #1c1c1c;
-        color: #ffffff;
+    .preview-rule button {
+        justify-self: end;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tab-content.active,
+    .preview-rule {
+        animation: none;
     }
 
-    .tab-content {
-        background: #2c2c2c;
-        color: #b0b0b0;
-        border: none;
+    .tab-link,
+    .tabs .green-dot,
+    button,
+    input,
+    select,
+    textarea {
+        transition: none;
     }
 
-    .tab-content.active {
-        background: #1c1c1c;
-    }
-
-    button {
-        background-color: #444;
-        /* Dark gray background */
-        color: #e0e0e0;
-        /* Light gray text */
-    }
-
-    button:hover {
-        background-color: #666;
-        /* Slightly lighter dark gray on hover */
-    }
-
-    button:active {
-        background-color: #333;
-        /* Even darker gray on click */
-        transform: translateY(2px);
-        /* Slightly move down when clicked */
-    }
-
-    button:disabled {
-        background-color: #555;
-        /* Darker gray background for disabled state */
-        color: #888;
-        /* Lighter gray text */
-        cursor: not-allowed;
-        /* Not allowed cursor */
-        opacity: 0.7;
-        /* Slightly transparent */
-    }
-
-    .group {
-        background-color: #2c2c2c38;
+    button:enabled:active,
+    .tab-link:active {
+        transform: none;
     }
 }

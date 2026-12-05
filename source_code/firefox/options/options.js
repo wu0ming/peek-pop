@@ -5,39 +5,53 @@ document.addEventListener("DOMContentLoaded", init);
 
 function init() {
     loadUserConfigs(setupPage);
-    document.querySelectorAll('.tab-link').forEach(link => {
-        link.addEventListener('click', function () {
-            const tabId = this.getAttribute('data-tab');
+    const tabs = [...document.querySelectorAll('.tab-link')];
+    const panels = tabs.map((tab) => document.getElementById(tab.dataset.tab));
+    tabs[0].parentElement.setAttribute('role', 'tablist');
 
-            document.querySelectorAll('.tab-link').forEach(link => {
-                link.classList.remove('active');
-            });
+    function selectTab(active) {
+        tabs.forEach((tab, index) => {
+            const selected = index === active;
+            tab.classList.toggle('active', selected);
+            tab.setAttribute('aria-selected', String(selected));
+            tab.tabIndex = selected ? 0 : -1;
+            panels[index].classList.toggle('active', selected);
+        });
+    }
 
-            document.querySelectorAll('.tab-content').forEach(content => {
-                content.classList.remove('active');
-            });
+    tabs.forEach((tab, index) => {
+        const panel = panels[index];
+        tab.setAttribute('role', 'tab');
+        tab.setAttribute('aria-controls', panel.id);
+        panel.setAttribute('role', 'tabpanel');
+        panel.setAttribute('aria-labelledby', tab.id);
+        panel.tabIndex = 0;
 
-            this.classList.add('active');
-            document.getElementById(tabId).classList.add('active');
-
-            if (document.querySelector('.tab-link.active').id === 'dragSettingsTab') {
-
-                // Set up for drag search engine
+        tab.addEventListener('click', () => {
+            selectTab(index);
+            if (tab.id === 'dragSettingsTab') {
                 setupSearchEngineOptions('input[name="searchEngine"]', 'imgSearchOption', 'imgSearchEnable');
-
-            } else if (document.querySelector('.tab-link.active').id === 'hoverSettingsTab') {
-
-                // Set up for hover search engine
+            } else if (tab.id === 'hoverSettingsTab') {
                 setupSearchEngineOptions('input[name="hoverSearchEngine"]', 'hoverImgSearchOption', 'hoverImgSearchEnable');
-            } else if (document.querySelector('.tab-link.active').id === 'previewModeSettingsTab') {
-
+            } else if (tab.id === 'previewModeSettingsTab') {
                 setupSearchEngineOptions('input[name="clickModifiedKey"]', 'doubleClickToSwitchOption', 'doubleClickToSwitch');
                 setupSearchEngineOptions('input[name="clickModifiedKey"]', 'doubleClickAsClickOption', 'doubleClickAsClick');
             }
-
-
+        });
+        tab.addEventListener('keydown', (event) => {
+            const next = {
+                ArrowRight: (index + 1) % tabs.length,
+                ArrowLeft: (index + tabs.length - 1) % tabs.length,
+                Home: 0,
+                End: tabs.length - 1,
+            }[event.key];
+            if (next === undefined) return;
+            event.preventDefault();
+            tabs[next].click();
+            tabs[next].focus();
         });
     });
+    selectTab(Math.max(tabs.findIndex((tab) => tab.classList.contains('active')), 0));
 
     const userLang = navigator.language || navigator.userLanguage;
 
@@ -389,7 +403,7 @@ function setupPage(userConfigs) {
     // Initialize input elements
     Object.keys(configs).forEach(key => {
         const input = document.getElementById(key);
-        if (input) {
+        if (input && !input.closest('#previewSettings')) {
             initializeInput(input, key, userConfigs[key]);
             addInputListener(input, key);
         }

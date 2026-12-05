@@ -3,6 +3,7 @@
 
 <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="stylesheet" href="options.css" />
 </head>
 
@@ -16,6 +17,21 @@
         </ul>
 
         <div id="general_settings" class="tab-content active">
+            <section class="group preview-settings" aria-labelledby="previewSettingsTitle">
+                <h3 id="previewSettingsTitle" data-preview-message="previewSettingsTitle"></h3>
+                <form id="previewSettings" class="preview-settings-form">
+                    <label class="preview-field">
+                        <span data-preview-message="previewReuseLabel"></span>
+                        <input id="previewReuseMinutes" type="number" min="0" max="60" step="1"
+                            required aria-describedby="previewReuseHelp">
+                    </label>
+                    <p id="previewReuseHelp" class="preview-help" data-preview-message="previewReuseHelp"></p>
+                    <div class="preview-settings-actions">
+                        <button class="preview-save" type="submit" data-preview-message="previewSave"></button>
+                        <span id="previewSettingsStatus" role="status"></span>
+                    </div>
+                </form>
+            </section>
 
             <div class="group-nobackground">
                 <a href="https://u-sir.github.io/peek-pop/" target="_blank" title="Peek Pop Homepage"
@@ -756,6 +772,7 @@ l159 -159 0 573 0 572 -545 0 c-300 0 -545 -3 -545 -7z" />
     </div>
 
     <script type="module" src="./options.js"></script>
+    <script type="module" src="./preview-settings.js"></script>
 </body>
 
 </html>

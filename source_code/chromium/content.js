@@ -1960,49 +1960,43 @@ function blockOver(e) {
     e.dataTransfer.dropEffect = "none"; // Disable the drop effect
   }
 }
-function isUrlDisabled(url, disabledUrls) {
-  if (!url || !Array.isArray(disabledUrls) || disabledUrls.length === 0) {
-    return false;
-  }
+// Settings arrays are replaced when storage changes, so each ruleset is compiled once.
+const compiledUrlRules = new WeakMap();
 
-  const match = (pattern, url) => {
-    // regex
+function compileUrlRules(rules) {
+  const allowlist = rules.some((rule) => typeof rule === "string" && rule.startsWith("NOT:"));
+  const matchers = [];
+  for (const rule of rules) {
+    if (typeof rule !== "string" || rule.startsWith("NOT:") !== allowlist) continue;
+    const pattern = allowlist ? rule.slice(4) : rule;
+    let expression;
     if (pattern.startsWith("/") && pattern.endsWith("/")) {
-      try {
-        return new RegExp(pattern.slice(1, -1)).test(url);
-      } catch {
-        return false;
-      }
-    }
-
-    // wildcard
-    if (pattern.includes("*")) {
-      const regexPattern = pattern
-        .replace(/\./g, "\\.")
-        .replace(/\*/g, ".*");
-      return new RegExp(`^${regexPattern}$`).test(url);
-    }
-
-    // plain
-    return url === pattern;
-  };
-
-  const whitelist = [];
-  const blacklist = [];
-
-  for (const rule of disabledUrls) {
-    if (rule.startsWith("NOT:")) {
-      whitelist.push(rule.slice(4));
+      expression = pattern.slice(1, -1);
+    } else if (pattern.includes("*")) {
+      expression = "^" + pattern.replace(/\./g, "\\.").replace(/\*/g, ".*") + "$";
     } else {
-      blacklist.push(rule);
+      matchers.push((url) => url === pattern);
+      continue;
+    }
+    try {
+      const regex = new RegExp(expression);
+      matchers.push((url) => regex.test(url));
+    } catch {
+      // Invalid stored patterns do not match.
     }
   }
+  return { allowlist, matchers };
+}
 
-  if (whitelist.length > 0) {
-    return !whitelist.some(rule => match(rule, url));
+function isUrlDisabled(url, disabledUrls) {
+  if (!url || !Array.isArray(disabledUrls) || disabledUrls.length === 0) return false;
+  let compiled = compiledUrlRules.get(disabledUrls);
+  if (!compiled) {
+    compiled = compileUrlRules(disabledUrls);
+    compiledUrlRules.set(disabledUrls, compiled);
   }
-
-  return blacklist.some(rule => match(rule, url));
+  const matched = compiled.matchers.some((test) => test(url));
+  return compiled.allowlist ? !matched : matched;
 }
 
 async function checkUrlAndToggleListeners() {
@@ -3599,7 +3593,12 @@ function removeBlurOverlay() {
   }
 }
 
-chrome.runtime.onMessage.addListener((msg) => {
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (msg.action === "peekProfileError" && sender.id === chrome.runtime.id) {
+    removeClickMask();
+    removeBlurOverlay();
+    return;
+  }
   if (msg.trigger === "contextMenu") {
     handlePreviewMode(
       { isTrusted: true, screenX: msg.x, screenY: msg.y },

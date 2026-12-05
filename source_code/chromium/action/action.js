@@ -16,7 +16,8 @@ function handleLinkClick(e) {
             trigger: 'click'
         };
 
-        chrome.runtime.sendMessage(group, () => {
+        chrome.runtime.sendMessage(group, (result) => {
+            if (chrome.runtime.lastError || result?.status !== "link handled") return;
             handleRemoveLink(linkUrl, false, () => {
                 window.close(); // Close the window after handleRemoveLink completes
             });

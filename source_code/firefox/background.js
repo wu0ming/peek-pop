@@ -1,9 +1,78 @@
 import { configs } from "./configs.js";
+import { createWindowReuse } from "./window-reuse.js";
 
 let openPopups = [];
 let activePopupCount = 0;
 let lastContextX, lastContextY;
 let theme, previewMode, previewModeEnable;
+
+const previewApi = browser;
+const macPopupListeners = new Map();
+const previewWindows = createWindowReuse(previewApi, {
+  firefox: true,
+  onClose(tabId) {
+    macPopupListeners.get(tabId)?.();
+    if (!openPopups.includes(tabId)) return;
+    openPopups = openPopups.filter((id) => id !== tabId);
+    activePopupCount = 0;
+    for (const id of openPopups) {
+      previewApi.tabs.sendMessage(id, { action: "REMOVE_BLUR" }).catch(() => {});
+    }
+  },
+});
+
+async function rememberPreviewBounds(window, domain) {
+  const settings = await previewApi.storage.local.get([
+    "popupWindowsInfo",
+    "rememberPopupSizeAndPosition",
+    "rememberPopupSizeAndPositionForDomain",
+    "maximizeToSendPageBack",
+  ]);
+  if (window.state === "minimized" ||
+      (window.state === "maximized" && settings.maximizeToSendPageBack)) return;
+
+  const { rememberPopupSizeAndPosition, rememberPopupSizeAndPositionForDomain } = settings;
+  if (!rememberPopupSizeAndPosition && !rememberPopupSizeAndPositionForDomain) return;
+  const savedPositionAndSize = settings.popupWindowsInfo?.savedPositionAndSize || {};
+  const { left, top, width, height } = window;
+  const bounds = { left, top, width, height };
+  if (Object.values(bounds).some((value) => !Number.isInteger(value))) return;
+  if (rememberPopupSizeAndPosition) Object.assign(savedPositionAndSize, bounds);
+  if (rememberPopupSizeAndPositionForDomain && domain) savedPositionAndSize[domain] = bounds;
+  await previewApi.storage.local.set({ popupWindowsInfo: { savedPositionAndSize } });
+}
+
+function initMacPopup(tab, sourceTab) {
+  if (!tab || !sourceTab) return;
+  if (!openPopups.includes(sourceTab.id)) openPopups.push(sourceTab.id);
+  if (!openPopups.includes(tab.id)) openPopups.push(tab.id);
+
+  function cleanup() {
+    chrome.tabs.onUpdated.removeListener(onUpdated);
+    macPopupListeners.delete(tab.id);
+  }
+
+  function onUpdated(tabId, info, liveTab) {
+    if (tabId !== tab.id || info.status !== "complete" || !liveTab.url ||
+        liveTab.url.startsWith("about:blank")) return;
+    cleanup();
+    previewApi.tabs.sendMessage(tab.id, {
+      action: "INIT_POPUP_LISTENER",
+      originalTabId: sourceTab.id,
+    }).catch(() => {});
+  }
+
+  macPopupListeners.get(tab.id)?.();
+  macPopupListeners.set(tab.id, cleanup);
+  chrome.tabs.onUpdated.addListener(onUpdated);
+  previewApi.tabs.get(tab.id)
+    .then((liveTab) => {
+      if (macPopupListeners.get(tab.id) === cleanup) onUpdated(tab.id, liveTab, liveTab);
+    })
+    .catch(() => {
+      if (macPopupListeners.get(tab.id) === cleanup) cleanup();
+    });
+}
 
 // Load user configurations from storage
 async function loadUserConfigs() {
@@ -12,16 +81,6 @@ async function loadUserConfigs() {
       const mergedConfigs = { ...configs, ...storedConfigs };
       Object.assign(configs, mergedConfigs);
       resolve(mergedConfigs);
-    });
-  });
-}
-
-// Save a specific configuration
-async function saveConfig(key, value) {
-  configs[key] = value;
-  return new Promise((resolve) => {
-    chrome.storage.local.set({ [key]: value }, () => {
-      resolve();
     });
   });
 }
@@ -89,993 +148,237 @@ chrome.runtime.onInstalled.addListener(async (details) => {
 
 // Handle incoming messages
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  new Promise((resolve, reject) => {
-    chrome.windows.getCurrent((window) => {
-      if (chrome.runtime.lastError) {
-        console.error(
-          "Error getting current window:",
-          chrome.runtime.lastError,
-        );
-        reject(chrome.runtime.lastError);
-      } else {
-        resolve(window);
-      }
-    });
-  })
-    .then((currentWindow) => {
-      return loadUserConfigs()
-        .then((userConfigs) => {
-          let popupWindowsInfo = userConfigs.popupWindowsInfo || {};
-
-          if (userConfigs.showContextMenuItem) {
-            lastContextX = request.lastClientX;
-            lastContextY = request.lastClientY;
-          }
-
-          chrome.contextMenus.update("showContextMenuItem", {
-            visible: userConfigs.showContextMenuItem,
-          });
-
-          // Filter out the 'savedPositionAndSize' key
-          const filteredPopupWindowsInfo = Object.keys(popupWindowsInfo).reduce(
-            (acc, key) => {
-              if (key !== "savedPositionAndSize") {
-                acc[key] = popupWindowsInfo[key];
-              }
-              return acc;
-            },
-            {},
-          );
-
-          // Check if the filtered object is empty
-          if (Object.keys(filteredPopupWindowsInfo).length === 0) {
-            popupWindowsInfo[currentWindow.id] = {}; // Set the current window ID as the original window ID
-            return saveConfig("popupWindowsInfo", popupWindowsInfo).then(
-              () => ({ popupWindowsInfo, userConfigs }),
-            );
-          }
-
-          // If originWindowId is already defined, just return popupWindowsInfo
-          return { popupWindowsInfo, userConfigs };
-        })
-        .then(({ popupWindowsInfo, userConfigs }) => {
-          chrome.contextMenus.onClicked.removeListener(onMenuItemClicked);
-          chrome.contextMenus.onClicked.addListener(onMenuItemClicked);
-
-          const isCurrentWindowOriginal =
-            Object.keys(popupWindowsInfo).length === 0 || // no records
-            (Object.keys(popupWindowsInfo).length === 1 &&
-              "savedPositionAndSize" in popupWindowsInfo) || // savedPositionAndSize only
-            (() => {
-              // not under any other IDs
-              const existsUnderOtherIds = (
-                info,
-                targetId,
-                excludeTopLevel = true,
-              ) =>
-                Object.entries(info).some(([key, value]) => {
-                  if (key === "savedPositionAndSize") return false;
-                  if (excludeTopLevel && parseInt(key, 10) === targetId)
-                    return false;
-                  if (parseInt(key, 10) === targetId) return true;
-                  return (
-                    value &&
-                    typeof value === "object" &&
-                    existsUnderOtherIds(value, targetId, false)
-                  );
-                });
-
-              // Check if window.id exists under any other IDs
-              if (existsUnderOtherIds(popupWindowsInfo, currentWindow.id))
-                return false;
-
-              return true;
-            })() ||
-            Object.keys(popupWindowsInfo).some((windowId) => {
-              // under window.id but empty
-              return (
-                windowId &&
-                parseInt(windowId) === currentWindow.id &&
-                Object.keys(popupWindowsInfo[windowId]).length === 0
-              );
-            });
-
-          chrome.contextMenus.update("sendPageBack", {
-            visible: !isCurrentWindowOriginal,
-          });
-
-          if (!isCurrentWindowOriginal) {
-            if (request.handlePopupSizeAndPosition) {
-              const popupWindowsInfo = userConfigs.popupWindowsInfo || {};
-
-              if (
-                userConfigs.rememberPopupSizeAndPosition ||
-                userConfigs.rememberPopupSizeAndPositionForDomain
-              ) {
-                if (!popupWindowsInfo["savedPositionAndSize"]) {
-                  popupWindowsInfo["savedPositionAndSize"] = {};
-                }
-
-                if (popupWindowsInfo.savedPositionAndSize) {
-                  popupWindowsInfo.savedPositionAndSize.left =
-                    currentWindow.left;
-                  popupWindowsInfo.savedPositionAndSize.top = currentWindow.top;
-                  popupWindowsInfo.savedPositionAndSize.width =
-                    currentWindow.width;
-                  popupWindowsInfo.savedPositionAndSize.height =
-                    currentWindow.height;
-                } else {
-                  popupWindowsInfo.savedPositionAndSize = {
-                    top: currentWindow.top,
-                    left: currentWindow.left,
-                    width: currentWindow.width,
-                    height: currentWindow.height,
-                  };
-                }
-
-                for (const originWindowId in popupWindowsInfo) {
-                  if (originWindowId === "savedPositionAndSize") {
-                    continue; // Skip the savedPositionAndSize key
-                  }
-
-                  if (popupWindowsInfo[originWindowId][currentWindow.id]) {
-                    const domain =
-                      popupWindowsInfo[originWindowId][currentWindow.id]
-                        .originDomain !== new URL(sender.tab.url).hostname
-                        ? popupWindowsInfo[originWindowId][currentWindow.id]
-                          .originDomain
-                        : new URL(sender.tab.url).hostname;
-
-                    if (!popupWindowsInfo[originWindowId]) {
-                      popupWindowsInfo[originWindowId] = {};
-                    }
-                    popupWindowsInfo[originWindowId][currentWindow.id] = {
-                      windowType: currentWindow.type,
-                      top: currentWindow.top,
-                      left: currentWindow.left,
-                      width: currentWindow.width,
-                      height: currentWindow.height,
-                      originDomain: domain,
-                    };
-
-                    // Handle domain-specific saving
-                    if (
-                      userConfigs.rememberPopupSizeAndPositionForDomain &&
-                      sender &&
-                      sender.tab &&
-                      sender.tab.url
-                    ) {
-                      try {
-                        // Ensure domain-specific object exists
-                        if (!popupWindowsInfo["savedPositionAndSize"][domain]) {
-                          popupWindowsInfo["savedPositionAndSize"][domain] = {};
-                        }
-                        // Store the position and size under the domain
-                        // Update or add the domain-specific position and size
-                        popupWindowsInfo.savedPositionAndSize[domain] = {
-                          top: currentWindow.top,
-                          left: currentWindow.left,
-                          width: currentWindow.width,
-                          height: currentWindow.height,
-                        };
-                      } catch (error) {
-                        console.error(
-                          "Invalid URL for domain extraction:",
-                          error,
-                        );
-                      }
-                    }
-
-                    chrome.storage.local.set({ popupWindowsInfo }, () => {
-                      // addBoundsChangeListener(sender.tab.url, currentWindow.id, originWindowId);
-                      chrome.windows.onRemoved.addListener(
-                        windowRemovedListener,
-                      );
-                    });
-                  }
-                }
-              }
-
-              sendResponse({ status: "item added" });
-            }
-
-            if (request.action === "closeCurrentTab") {
-              chrome.tabs.query(
-                { active: true, currentWindow: true },
-                (tabs) => {
-                  if (tabs.length > 0) {
-                    const currentTab = tabs[0];
-                    const exists = !!userConfigs.popupWindowsInfo?.[sender.tab.windowId]?.[currentTab.windowId];
-                    if (exists || request.isEscDown) {
-                      chrome.tabs.remove(currentTab.id, () => {
-                        if (chrome.runtime.lastError) {
-                        }
-                        chrome.windows.getAll({ populate: false }, (windows) => {
-                          const existingWindowIds = windows.map((win) => win.id); // List of all current window IDs
-
-                          function cleanPopupInfo(info) {
-                            return Object.keys(info).reduce((acc, key) => {
-                              const keyAsInt = parseInt(key, 10);
-
-                              // Check if key is a valid window ID and clean recursively
-                              if (
-                                key === "savedPositionAndSize" ||
-                                existingWindowIds.includes(keyAsInt)
-                              ) {
-                                acc[key] =
-                                  key === "savedPositionAndSize"
-                                    ? info[key]
-                                    : cleanPopupInfo(info[key]); // Recursive cleaning for nested popups
-                              }
-
-                              return acc;
-                            }, {});
-                          }
-
-                          const cleanedPopupWindowsInfo = cleanPopupInfo(
-                            userConfigs.popupWindowsInfo,
-                          );
-
-                          // Set the cleaned popupWindowsInfo back to storage
-                          chrome.storage.local.set({
-                            popupWindowsInfo: cleanedPopupWindowsInfo,
-                          });
-                        });
-                      });
-                    }
-                  }
-                },
-              );
-
-              sendResponse({ status: "close handled" });
-            }
-          }
-
-          if (request.action === "windowRegainedFocus") {
-            const popupWindowsInfo = userConfigs.popupWindowsInfo || {};
-            const isCurrentWindowOriginal = popupWindowsInfo.hasOwnProperty(
-              currentWindow.id,
-            );
-
-            if (isCurrentWindowOriginal) {
-              let popupsToRemove = new Set();
-
-              // Recursive function to find all nested sub-popups
-              const addNestedPopups = (popupId) => {
-                const subPopups = popupWindowsInfo[popupId];
-
-                if (subPopups) {
-                  Object.keys(subPopups).forEach((subPopupId) => {
-                    // Add all popups without checking focus if checkFocus is false
-                    popupsToRemove.add(subPopupId);
-                    addNestedPopups(subPopupId); // Recurse into further nested sub-popups
-                  });
-                }
-              };
-
-              // Step 1: Add popups directly under the current window
-              Object.keys(popupWindowsInfo[currentWindow.id] || {}).forEach(
-                (popupId) => {
-                  // If no focus check needed, add all popups
-                  popupsToRemove.add(popupId);
-                  addNestedPopups(popupId);
-                },
-              );
-
-              chrome.windows.getAll({ populate: true }, (windows) => {
-                windows.forEach((window) => {
-                  if (popupsToRemove.has(window.id.toString())) {
-                    chrome.windows.remove(window.id, () => {
-                      if (chrome.runtime.lastError) {
-                        // Error handling for window removal
-                      } else {
-                        // Window removed successfully
-                      }
-                    });
-                  }
-                });
-              });
-            }
-
-            sendResponse({ status: "window focus handled" });
-          }
-
-          if (request.action === "updateIcon") {
-            theme = request.theme;
-            previewMode = request.previewMode;
-            previewModeEnable = userConfigs.previewModeEnable;
-            updateIcon();
-
-            sendResponse({ status: "Icon update handled" });
-          }
-
-          if (request.action === "updateBadge") {
-            // Filter links in the collection to exclude those with specific labels
-            const validLinks = userConfigs.collection
-              .flatMap((item) => item.links || []) // Flatten links from all items
-              .filter((link) => link.label !== "+" && link.label !== "↗️"); // Exclude specific labels
-
-            // Update the toolbar badge with the count of valid links
-            const linkCount = validLinks.length;
-            const action = chrome.action || chrome.browserAction;
-            if (linkCount !== 0) {
-              action.setBadgeText({ text: linkCount.toString() });
-              action.setBadgeBackgroundColor({ color: "#666666" });
-            } else {
-              action.setBadgeText({ text: "" });
-            }
-            sendResponse({ status: "Badge updated" });
-          }
-
-          if (request.action === "getWindowState") {
-            sendResponse({
-              status: "Window type sent",
-              windowType: currentWindow.type,
-              isMaximize: currentWindow.state === "maximized",
-              isPreviewWindow: !isCurrentWindowOriginal,
-            });
-          }
-
-          if (request.action === "sendPageBack") {
-            const { popupWindowsInfo, enableContainerIdentify } = userConfigs;
-
-            if (popupWindowsInfo && Object.keys(popupWindowsInfo).length > 0) {
-              // Iterate through popupWindowsInfo to find the original window ID
-              let originalWindowId = null;
-              for (const originWindowId in popupWindowsInfo) {
-                if (popupWindowsInfo[originWindowId][sender.tab.windowId]) {
-                  originalWindowId = originWindowId;
-                  break;
-                }
-              }
-
-              if (originalWindowId) {
-                const createData = {
-                  windowId: parseInt(originalWindowId),
-                  url: sender.tab.url,
-                };
-                if (
-                  enableContainerIdentify &&
-                  sender.tab.cookieStoreId &&
-                  sender.tab.cookieStoreId !== "firefox-default"
-                ) {
-                  createData.cookieStoreId = sender.tab.cookieStoreId;
-                }
-                chrome.tabs.create(createData, () => {
-                  chrome.windows.get(sender.tab.windowId, (window) => {
-                    if (window.id) {
-                      chrome.windows.remove(sender.tab.windowId, () => {
-                        if (chrome.runtime.lastError) {
-                          // console.error("Error removing window: ", chrome.runtime.lastError.message);
-                        } else {
-                          // console.log("Window removed successfully.");
-                        }
-                      });
-                    }
-                  });
-                });
-              } else {
-                //console.error('No original window ID found for current window ID in popupWindowsInfo.');
-              }
-            } else {
-              console.error(
-                "popupWindowsInfo is empty or not properly structured.",
-              );
-            }
-
-            sendResponse({ status: "send Page Back handled" });
-          }
-
-          if (request.action === "addblur") {
-            activePopupCount++;
-            openPopups.forEach((tabId) => {
-              if (tabId === openPopups[openPopups.length - 1]) return;
-
-              chrome.tabs.sendMessage(tabId, { action: "ADD_BLUR" });
-            });
-
-            sendResponse({ status: "blur handled" });
-          }
-          if (request.action === "removeblur") {
-            activePopupCount--;
-            if (activePopupCount <= 0) {
-              openPopups.forEach((tabId) => {
-                if (tabId === openPopups[openPopups.length - 1]) return;
-
-                chrome.tabs.sendMessage(tabId, { action: "REMOVE_BLUR" });
-              });
-            }
-            sendResponse({ status: "blur handled" });
-          }
-
-          const getZoomFactor = () => {
-            return new Promise((resolve, reject) => {
-              // Check if sender.tab.id is defined
-              const tabId = sender.tab ? sender.tab.id : null;
-
-              if (tabId) {
-                // If sender.tab.id is defined, use it to get the zoom factor
-                chrome.tabs.getZoom(tabId, (zoom) => {
-                  if (chrome.runtime.lastError) {
-                    reject(chrome.runtime.lastError);
-                  } else {
-                    resolve(zoom);
-                  }
-                });
-              } else {
-                // If sender.tab.id is undefined, query the active tab
-                chrome.tabs.query(
-                  { active: true, currentWindow: true },
-                  (tabs) => {
-                    if (chrome.runtime.lastError) {
-                      return reject(chrome.runtime.lastError);
-                    }
-                    if (tabs.length > 0) {
-                      const currentTab = tabs[0];
-                      chrome.tabs.getZoom(currentTab.id, (zoom) => {
-                        if (chrome.runtime.lastError) {
-                          reject(chrome.runtime.lastError);
-                        } else {
-                          resolve(zoom);
-                        }
-                      });
-                    } else {
-                      reject("No active tabs found.");
-                    }
-                  },
-                );
-              }
-            });
-          };
-
-          if (request.action === "getZoomFactor") {
-            getZoomFactor()
-              .then((zoom) => {
-                sendResponse({ zoom });
-              })
-              .catch((error) => {
-                sendResponse({
-                  error:
-                    error.message ||
-                    "Error occurred while retrieving zoom factor.",
-                });
-              });
-
-            // Indicate asynchronous response
-            return true;
-          }
-
-          return getZoomFactor()
-            .then((zoom) => {
-              const saveConfigPromises = [];
-
-              // Check and save only if the properties exist
-              if (
-                request.lastClientX !== undefined &&
-                request.lastClientY !== undefined
-              ) {
-                saveConfigPromises.push(
-                  saveConfig("lastClientX", request.lastClientX * zoom),
-                  saveConfig("lastClientY", request.lastClientY * zoom),
-                );
-              }
-              if (request.top !== undefined) {
-                saveConfigPromises.push(
-                  saveConfig("lastScreenTop", request.top * zoom),
-                );
-              }
-              if (request.left !== undefined) {
-                saveConfigPromises.push(
-                  saveConfig("lastScreenLeft", request.left * zoom),
-                );
-              }
-              if (request.width !== undefined) {
-                saveConfigPromises.push(
-                  saveConfig("lastScreenWidth", request.width * zoom),
-                );
-              }
-              if (request.height !== undefined) {
-                saveConfigPromises.push(
-                  saveConfig("lastScreenHeight", request.height * zoom),
-                );
-              }
-
-              return Promise.all(saveConfigPromises);
-            })
-            .then(() => {
-              return loadUserConfigs().then((userConfigs) => {
-                const {
-                  disabledUrls,
-                  rememberPopupSizeAndPosition,
-                  windowType,
-                  hoverWindowType,
-                  previewModeWindowType,
-                  searchWindowType,
-                  lastClientX,
-                  lastClientY,
-                  lastScreenTop,
-                  lastScreenLeft,
-                  lastScreenWidth,
-                  lastScreenHeight,
-                } = userConfigs;
-                let typeToSend;
-                let urls;
-
-                if (request.trigger === "drag") {
-                  typeToSend = windowType || "popup";
-                } else if (request.trigger === "hover") {
-                  typeToSend = hoverWindowType || "popup";
-                } else if (request.trigger === "click") {
-                  typeToSend = previewModeWindowType || "popup";
-                } else if (request.trigger === "tooltips") {
-                  typeToSend = searchWindowType || "normal";
-                } else if (
-                  request.action === "group" &&
-                  request.links &&
-                  request.links.length > 0
-                ) {
-                  // Extract URLs from the message
-                  urls = request.links.map((link) => link.url);
-                  typeToSend = "normal";
-                } else {
-                  // console.log(request.action)
-                }
-                const currentUrl =
-                  typeof sender.tab !== "undefined"
-                    ? sender.tab.url
-                    : "https://www.example.com";
-                if (isUrlDisabled(currentUrl, disabledUrls) && request.trigger === "drag") {
-                  sendResponse({ status: "url disabled" });
-                } else if (request.linkUrl) {
-                  chrome.tabs.query(
-                    { active: true, currentWindow: true },
-                    (tabs) => {
-                      if (chrome.runtime.lastError) {
-                        //
-                      }
-                      if (tabs.length > 0) {
-                        let currentTab = tabs[0];
-                        if (sender.tab) currentTab = sender.tab;
-                        handleLinkInPopup(
-                          request.linkUrl,
-                          currentTab,
-                          currentWindow,
-                          rememberPopupSizeAndPosition,
-                          typeToSend,
-                          lastClientX,
-                          lastClientY,
-                          lastScreenTop,
-                          lastScreenLeft,
-                          lastScreenWidth,
-                          lastScreenHeight,
-                        ).then(() => {
-                          // sendResponse({ status: 'link handled' });
-                        });
-                        sendResponse({ status: "link handled" });
-                      } else {
-                        //
-                      }
-                    },
-                  );
-                } else if (request.action === "group") {
-                  chrome.tabs.query(
-                    { active: true, currentWindow: true },
-                    (tabs) => {
-                      if (chrome.runtime.lastError) {
-                        //
-                      }
-                      if (tabs.length > 0) {
-                        let currentTab = tabs[0];
-                        if (sender.tab) currentTab = sender.tab;
-
-                        handleLinkInPopup(
-                          urls,
-                          currentTab,
-                          currentWindow,
-                          rememberPopupSizeAndPosition,
-                          typeToSend,
-                          lastClientX,
-                          lastClientY,
-                          lastScreenTop,
-                          lastScreenLeft,
-                          lastScreenWidth,
-                          lastScreenHeight,
-                        ).then(() => {
-                          // sendResponse({ status: 'group handled' });
-                        });
-
-                        sendResponse({ status: "message processed" });
-                      } else {
-                        //
-                      }
-                    },
-                  );
-                } else {
-                  sendResponse({ status: "message processed" });
-                }
-              });
-            });
-        });
-    })
-    .catch((error) => {
-      console.error("Error in background script:", error);
-      sendResponse({ status: "error", message: error.message });
-    });
-
-  return true; // Keeps the message channel open for async response
+  handleMessage(request, sender).then(sendResponse).catch((error) => {
+    console.error("Error in background script:", error);
+    const message = error.message || String(error);
+    sendResponse(request.action === "getZoomFactor"
+      ? { error: message }
+      : { status: "error", message });
+  });
+  return true;
 });
 
-// Handle link opening in a popup
-function handleLinkInPopup(
-  linkUrl,
-  tab,
-  currentWindow,
-  rememberPopupSizeAndPosition,
-  windowType,
-  lastClientX,
-  lastClientY,
-  lastScreenTop,
-  lastScreenLeft,
-  lastScreenWidth,
-  lastScreenHeight,
-) {
-  if (!isValidUrl(linkUrl)) {
-    console.error("Invalid URL:", linkUrl);
-    return Promise.reject(new Error("Invalid URL"));
+async function handleMessage(request, sender) {
+  const senderTab = sender.tab;
+  switch (request.action) {
+    case "closeCurrentTab":
+      await previewWindows.closeFromTab(senderTab, request.isEscDown === true);
+      return { status: "close handled" };
+
+    case "windowRegainedFocus":
+      await previewWindows.sourceFocused(senderTab);
+      if (request.handlePopupSizeAndPosition && senderTab) {
+        await previewWindows.withPreviewWindow(senderTab.windowId, rememberPreviewBounds, senderTab.id);
+      }
+      if (senderTab) {
+        const isPreview = Boolean(await previewWindows.previewFor(senderTab));
+        chrome.contextMenus.update("sendPageBack", { visible: isPreview });
+      }
+      return { status: "window focus handled" };
+
+    case "getWindowState": {
+      const preview = await previewWindows.previewFor(senderTab);
+      const window = senderTab
+        ? await previewApi.windows.get(senderTab.windowId)
+        : await previewApi.windows.getCurrent();
+      return {
+        status: "Window type sent",
+        windowType: window.type,
+        isMaximize: window.state === "maximized",
+        isPreviewWindow: Boolean(preview),
+      };
+    }
+
+    case "sendPageBack":
+      await previewWindows.sendBack(senderTab);
+      return { status: "send Page Back handled" };
   }
 
-  return loadUserConfigs().then((userConfigs) => {
-    const {
-      popupHeight,
-      popupWidth,
-      popupHeightInPercentage,
-      popupWidthInPercentage,
-      tryOpenAtMousePosition,
-    } = userConfigs;
+  if (request.handlePopupSizeAndPosition && senderTab) {
+    await previewWindows.withPreviewWindow(senderTab.windowId, rememberPreviewBounds, senderTab.id);
+    return { status: "item added" };
+  }
 
-    // Parse user-specified values
-    let defaultHeight = parseInt(popupHeight, 10) || 800;
-    let defaultWidth = parseInt(popupWidth, 10) || 1000;
-
-    // Helper to clamp percentage between >0 and <=100
-    function clampPercentage(p) {
-      const num = parseFloat(p);
-      if (isNaN(num) || num <= 0) return 0; // invalid or non-positive → ignore
-      return Math.min(num, 100); // max 100
+  const userConfigs = await loadUserConfigs();
+  if (!request.linkUrl) {
+    if (userConfigs.showContextMenuItem && request.lastClientX !== undefined) {
+      lastContextX = request.lastClientX;
+      lastContextY = request.lastClientY;
     }
-
-    // Apply percentages if valid
-    const heightPercent = clampPercentage(popupHeightInPercentage);
-    if (heightPercent > 0) {
-      defaultHeight = Math.round(currentWindow.height * (heightPercent / 100));
+    chrome.contextMenus.update("showContextMenuItem", { visible: userConfigs.showContextMenuItem });
+    if (senderTab) {
+      const isPreview = Boolean(await previewWindows.previewFor(senderTab));
+      chrome.contextMenus.update("sendPageBack", { visible: isPreview });
     }
+  }
 
-    const widthPercent = clampPercentage(popupWidthInPercentage);
-    if (widthPercent > 0) {
-      defaultWidth = Math.round(currentWindow.width * (widthPercent / 100));
-    }
+  if (request.action === "updateIcon") {
+    theme = request.theme;
+    previewMode = request.previewMode;
+    previewModeEnable = userConfigs.previewModeEnable;
+    updateIcon();
+    return { status: "Icon update handled" };
+  }
 
-    let dx,
-      dy,
-      width = defaultWidth,
-      height = defaultHeight;
+  if (request.action === "updateBadge") {
+    const validLinks = userConfigs.collection
+    .flatMap((item) => item.links || []) // Flatten links from all items
+    .filter((link) => link.label !== "+" && link.label !== "↗️"); // Exclude specific labels
 
-    return new Promise((resolve, reject) => {
-
-      const popupWindowsInfo = userConfigs.popupWindowsInfo || {};
-      const savedPositionAndSize =
-        popupWindowsInfo.savedPositionAndSize || {};
-
-      const hasSavedSize =
-        rememberPopupSizeAndPosition &&
-        Object.keys(savedPositionAndSize).length > 0;
-
-      if (hasSavedSize) {
-        ({ left: dx, top: dy, width, height } = savedPositionAndSize);
-
-        createPopupWindow(
-          linkUrl,
-          tab,
-          windowType,
-          dx,
-          dy,
-          width,
-          height,
-          currentWindow.id,
-          popupWindowsInfo,
-          rememberPopupSizeAndPosition,
-          resolve,
-          reject,
-        );
-        return;
-
-      } else {
-        defaultPopupCreation(
-          linkUrl,
-          tab,
-          currentWindow,
-          defaultWidth,
-          defaultHeight,
-          tryOpenAtMousePosition,
-          lastClientX,
-          lastClientY,
-          lastScreenTop,
-          lastScreenLeft,
-          lastScreenWidth,
-          lastScreenHeight,
-          windowType,
-          popupWindowsInfo,
-          rememberPopupSizeAndPosition,
-          resolve,
-          reject,
-        );
-
-      }
-    });
-  });
-}
-
-// Function to create a popup window
-function createPopupWindow(
-  linkUrl,
-  tab,
-  windowType,
-  left,
-  top,
-  width,
-  height,
-  originWindowId,
-  popupWindowsInfo,
-  rememberPopupSizeAndPosition,
-  resolve,
-  reject,
-) {
-  chrome.storage.local.get(
-    [
-      "enableContainerIdentify",
-      "rememberPopupSizeAndPositionForDomain",
-      "isMac",
-    ],
-    (result) => {
-      const enableContainerIdentify =
-        result.enableContainerIdentify !== undefined
-          ? result.enableContainerIdentify
-          : true;
-      let savedPositionAndSize;
-      const domain = new URL(linkUrl).hostname;
-      // Safely access the saved position and size if `rememberPopupSizeAndPositionForDomain` is enabled
-      if (
-        result.rememberPopupSizeAndPositionForDomain &&
-        popupWindowsInfo.savedPositionAndSize
-      ) {
-        if (popupWindowsInfo.savedPositionAndSize[domain]) {
-          savedPositionAndSize = {
-            top: popupWindowsInfo.savedPositionAndSize[domain].top,
-            left: popupWindowsInfo.savedPositionAndSize[domain].left,
-            width: popupWindowsInfo.savedPositionAndSize[domain].width,
-            height: popupWindowsInfo.savedPositionAndSize[domain].height,
-          };
-        }
-      } else {
-        savedPositionAndSize = false;
-      }
-
-      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-        chrome.windows.create(
-          {
-            url: linkUrl,
-            type: windowType,
-            top: parseInt(
-              savedPositionAndSize ? savedPositionAndSize.top : top,
-            ),
-            left: parseInt(
-              savedPositionAndSize ? savedPositionAndSize.left : left,
-            ),
-            width: parseInt(
-              savedPositionAndSize ? savedPositionAndSize.width : width,
-            ),
-            height: parseInt(
-              savedPositionAndSize ? savedPositionAndSize.height : height,
-            ),
-            focused: true,
-            incognito:
-              tab && tab.incognito !== undefined ? tab.incognito : false,
-            ...(enableContainerIdentify &&
-              tab.cookieStoreId &&
-              tab.cookieStoreId !== "firefox-default"
-              ? { cookieStoreId: tab.cookieStoreId }
-              : {}),
-          },
-          (newWindow) => {
-            if (chrome.runtime.lastError) {
-              console.error(
-                "Error creating popup window:",
-                chrome.runtime.lastError.message,
-                chrome.runtime.lastError,
-              );
-              reject(chrome.runtime.lastError);
-            } else {
-              if (window.devicePixelRatio !== 1) {
-                chrome.windows.update(newWindow.id, {
-                  top: parseInt(
-                    savedPositionAndSize ? savedPositionAndSize.top : top,
-                  ),
-                  left: parseInt(
-                    savedPositionAndSize ? savedPositionAndSize.left : left,
-                  ),
-                });
-              }
-
-              // extend for mac
-              if (result.isMac) {
-                if (!openPopups.includes(tabs[0].id))
-                  openPopups.push(tabs[0].id);
-                if (!openPopups.includes(newWindow.tabs[0].id))
-                  openPopups.push(newWindow.tabs[0].id);
-                const payload = {
-                  action: "INIT_POPUP_LISTENER",
-                  originalTabId: tabs[0].id,
-                };
-                chrome.tabs.onUpdated.addListener(
-                  function listener(tabId, info) {
-                    if (
-                      tabId === newWindow.tabs[0].id &&
-                      info.status === "complete"
-                    ) {
-                      chrome.tabs.sendMessage(newWindow.tabs[0].id, payload);
-                      chrome.tabs.onUpdated.removeListener(listener);
-                    }
-                  },
-                );
-              }
-
-              updatePopupInfoAndListeners(
-                linkUrl,
-                newWindow,
-                originWindowId,
-                popupWindowsInfo,
-                rememberPopupSizeAndPosition,
-                result.rememberPopupSizeAndPositionForDomain,
-                resolve,
-                reject,
-              );
-            }
-          },
-        );
-      });
-    },
-  );
-}
-
-// Function to handle default popup creation
-function defaultPopupCreation(
-  linkUrl,
-  tab,
-  currentWindow,
-  defaultWidth,
-  defaultHeight,
-  tryOpenAtMousePosition,
-  lastClientX,
-  lastClientY,
-  lastScreenTop,
-  lastScreenLeft,
-  lastScreenWidth,
-  lastScreenHeight,
-  windowType,
-  popupWindowsInfo,
-  rememberPopupSizeAndPosition,
-  resolve,
-  reject,
-) {
-  let dx, dy;
-
-  if (tryOpenAtMousePosition) {
-    dx = parseInt(lastClientX);
-    dy = parseInt(lastClientY);
+  // Update the toolbar badge with the count of valid links
+  const linkCount = validLinks.length;
+  const action = chrome.action || chrome.browserAction;
+  if (linkCount !== 0) {
+    action.setBadgeText({ text: linkCount.toString() });
+    action.setBadgeBackgroundColor({ color: "#666666" });
   } else {
-    const screenWidth = lastScreenWidth || screen.width;
-    const screenHeight = lastScreenHeight || screen.height;
-
-    const centerX = (screenWidth - defaultWidth) / 2;
-    const centerY = (screenHeight - defaultHeight) / 2;
-
-    dx = parseInt(lastScreenLeft) + centerX;
-    dy = parseInt(lastScreenTop) + centerY;
+    action.setBadgeText({ text: "" });
+  }
+    return { status: "Badge updated" };
   }
 
-  // Clamping dx and dy to ensure they are within the screen bounds
-  dx = Math.max(
-    lastScreenLeft,
-    Math.min(dx, lastScreenLeft + lastScreenWidth - defaultWidth),
-  );
-  dy = Math.max(
-    lastScreenTop,
-    Math.min(dy, lastScreenTop + lastScreenHeight - defaultHeight),
-  );
+  if (request.action === "addblur" || request.action === "removeblur") {
+    const add = request.action === "addblur";
+    activePopupCount = Math.max(0, activePopupCount + (add ? 1 : -1));
+    if (add || activePopupCount === 0) {
+      const action = add ? "ADD_BLUR" : "REMOVE_BLUR";
+      for (const id of openPopups.slice(0, -1)) {
+        previewApi.tabs.sendMessage(id, { action }).catch(() => {});
+      }
+    }
+    return { status: "blur handled" };
+  }
 
-  createPopupWindow(
-    linkUrl,
-    tab,
-    windowType,
-    dx,
-    dy,
-    defaultWidth,
-    defaultHeight,
-    currentWindow.id,
-    popupWindowsInfo,
-    rememberPopupSizeAndPosition,
-    resolve,
-    reject,
-  );
+  const isGroup = request.action === "group" && request.links?.length > 0;
+  const needsTab = request.linkUrl || isGroup || request.action === "getZoomFactor";
+  const tab = senderTab || (needsTab
+    ? (await previewApi.tabs.query({ active: true, currentWindow: true }))[0]
+    : undefined);
+  const zoom = tab ? await previewApi.tabs.getZoom(tab.id) : 1;
+  if (request.action === "getZoomFactor") {
+    if (!tab) throw new Error("No active tab found");
+    return { zoom };
+  }
+
+  const updates = {};
+  for (const [key, value] of Object.entries({
+    lastClientX: request.lastClientX,
+    lastClientY: request.lastClientY,
+    lastScreenTop: request.top,
+    lastScreenLeft: request.left,
+    lastScreenWidth: request.width,
+    lastScreenHeight: request.height,
+  })) {
+    if (value !== undefined) updates[key] = value * zoom;
+  }
+  if (Object.keys(updates).length) {
+    await previewApi.storage.local.set(updates);
+    Object.assign(userConfigs, updates);
+  }
+
+  if (!tab) return { status: "message processed" };
+  if (request.trigger === "drag" && isUrlDisabled(tab.url, userConfigs.disabledUrls)) {
+    return { status: "url disabled" };
+  }
+
+  let windowType;
+  switch (request.trigger) {
+    case "drag":
+      windowType = userConfigs.windowType || "popup";
+      break;
+    case "hover":
+      windowType = userConfigs.hoverWindowType || "popup";
+      break;
+    case "click":
+      windowType = userConfigs.previewModeWindowType || "popup";
+      break;
+    case "tooltips":
+      windowType = userConfigs.searchWindowType || "normal";
+      break;
+  }
+
+  if (request.linkUrl) {
+    openLinkPreview(request.linkUrl, windowType);
+    return { status: "link handled" };
+  }
+  if (isGroup) openLinkPreview(request.links.map((link) => link.url), "normal");
+  return { status: "message processed" };
+
+  function openLinkPreview(url, type) {
+    previewApi.windows.get(tab.windowId).then((window) =>
+      handleLinkInPopup(userConfigs, request.trigger, url, tab, window, type),
+    ).catch(console.error);
+  }
 }
 
-// Function to update popup info and add listeners
-function updatePopupInfoAndListeners(
-  linkUrl,
-  newWindow,
-  originWindowId,
-  popupWindowsInfo,
-  rememberPopupSizeAndPosition,
-  rememberPopupSizeAndPositionForDomain,
-  resolve,
-  reject,
-) {
-  if (!popupWindowsInfo[originWindowId]) {
-    popupWindowsInfo[originWindowId] = {};
+// Use the same requested bounds for native creation and restored popups.
+async function handleLinkInPopup(settings, trigger, linkUrl, tab, sourceWindow, windowType) {
+  if (!isValidUrl(linkUrl)) throw new Error("Invalid preview URL");
+  const domain = new URL(Array.isArray(linkUrl) ? linkUrl[0] : linkUrl).hostname;
+  const saved = settings.popupWindowsInfo?.savedPositionAndSize;
+  let bounds = settings.rememberPopupSizeAndPositionForDomain && saved?.[domain];
+  if (!bounds && settings.rememberPopupSizeAndPosition &&
+      ["top", "left", "width", "height"].every((key) => Number.isFinite(Number(saved?.[key])))) {
+    bounds = saved;
   }
-  const domain = new URL(linkUrl).hostname;
-  popupWindowsInfo[originWindowId][newWindow.id] = {
-    windowType: newWindow.type,
-    top: newWindow.top,
-    left: newWindow.left,
-    width: newWindow.width,
-    height: newWindow.height,
-    focused: newWindow.focused,
-    originDomain: domain,
+  bounds ||= defaultPreviewBounds(settings, sourceWindow);
+
+  const createData = {
+    url: linkUrl,
+    type: windowType,
+    top: parseInt(bounds.top, 10),
+    left: parseInt(bounds.left, 10),
+    width: parseInt(bounds.width, 10),
+    height: parseInt(bounds.height, 10),
+    focused: true,
+    incognito: tab.incognito ?? false,
+    ...(settings.enableContainerIdentify !== false && tab.cookieStoreId &&
+      tab.cookieStoreId !== "firefox-default" && { cookieStoreId: tab.cookieStoreId }),
   };
 
-  if (rememberPopupSizeAndPosition) {
-    if (popupWindowsInfo.savedPositionAndSize) {
-      popupWindowsInfo.savedPositionAndSize.left = newWindow.left;
-      popupWindowsInfo.savedPositionAndSize.top = newWindow.top;
-      popupWindowsInfo.savedPositionAndSize.width = newWindow.width;
-      popupWindowsInfo.savedPositionAndSize.height = newWindow.height;
+  await previewWindows.open(createData, tab, async (newWindow) => {
+    let boundsWindow = newWindow;
+    if (window.devicePixelRatio !== 1) {
+      boundsWindow = await previewApi.windows.update(newWindow.id, {
+        top: createData.top,
+        left: createData.left,
+      }).catch(() => newWindow);
     }
-  }
-
-  // Handle domain-specific saving
-  if (rememberPopupSizeAndPositionForDomain) {
-    try {
-      const domain = new URL(linkUrl).hostname;
-      if (!popupWindowsInfo.savedPositionAndSize) {
-        popupWindowsInfo.savedPositionAndSize = {};
-      }
-      // Ensure domain-specific object exists
-      if (!popupWindowsInfo.savedPositionAndSize[domain]) {
-        popupWindowsInfo.savedPositionAndSize[domain] = {};
-      }
-      // Store the position and size under the domain
-      // Update or add the domain-specific position and size
-      popupWindowsInfo.savedPositionAndSize[domain] = {
-        top: newWindow.top,
-        left: newWindow.left,
-        width: newWindow.width,
-        height: newWindow.height,
-      };
-    } catch (error) {
-      console.error("Invalid URL for domain extraction:", error);
-    }
-  }
-
-  chrome.storage.local.set({ popupWindowsInfo }, () => {
-    // addBoundsChangeListener(linkUrl, newWindow.id, originWindowId);
-    chrome.windows.onRemoved.addListener(windowRemovedListener);
-    resolve();
+    if (settings.isMac) initMacPopup(newWindow.tabs?.[0], tab);
+    await rememberPreviewBounds(boundsWindow, domain);
   });
+}
+
+function defaultPreviewBounds(settings, sourceWindow) {
+  function dimension(value, percentage, sourceSize, fallback) {
+    const percent = parseFloat(percentage);
+    return percent > 0
+      ? Math.round(sourceSize * Math.min(percent, 100) / 100)
+      : parseInt(value, 10) || fallback;
+  }
+
+  const width = dimension(settings.popupWidth, settings.popupWidthInPercentage, sourceWindow.width, 1000);
+  const height = dimension(settings.popupHeight, settings.popupHeightInPercentage, sourceWindow.height, 800);
+  const screenWidth = settings.lastScreenWidth || screen.width;
+  const screenHeight = settings.lastScreenHeight || screen.height;
+  const screenLeft = settings.lastScreenLeft ?? sourceWindow.left ?? 0;
+  const screenTop = settings.lastScreenTop ?? sourceWindow.top ?? 0;
+  const centerX = screenLeft + (screenWidth - width) / 2;
+  const centerY = screenTop + (screenHeight - height) / 2;
+  const left = settings.tryOpenAtMousePosition ? settings.lastClientX ?? centerX : centerX;
+  const top = settings.tryOpenAtMousePosition ? settings.lastClientY ?? centerY : centerY;
+
+  return {
+    left: Math.max(screenLeft, Math.min(left, screenLeft + screenWidth - width)),
+    top: Math.max(screenTop, Math.min(top, screenTop + screenHeight - height)),
+    width,
+    height,
+  };
 }
 
 // Function to handle URL validation
 function isValidUrl(url) {
+  if (Array.isArray(url)) return url.length > 0 && url.every(isValidUrl);
   try {
     new URL(url);
     return true;
@@ -1092,53 +395,8 @@ function isUrlDisabled(url, disabledUrls) {
 // Handle context menu item click
 function onMenuItemClicked(info, tab) {
   if (info.menuItemId === "sendPageBack") {
-    loadUserConfigs().then((userConfigs) => {
-      const { popupWindowsInfo, enableContainerIdentify } = userConfigs;
-
-      if (popupWindowsInfo && Object.keys(popupWindowsInfo).length > 0) {
-        // Iterate through popupWindowsInfo to find the original window ID
-        let originalWindowId = null;
-        for (const originWindowId in popupWindowsInfo) {
-          if (popupWindowsInfo[originWindowId][tab.windowId]) {
-            originalWindowId = originWindowId;
-            break;
-          }
-        }
-
-        if (originalWindowId) {
-          const createData = {
-            windowId: parseInt(originalWindowId),
-            url: tab.url,
-          };
-          if (
-            enableContainerIdentify &&
-            tab.cookieStoreId &&
-            tab.cookieStoreId !== "firefox-default"
-          ) {
-            createData.cookieStoreId = tab.cookieStoreId;
-          }
-          chrome.tabs.create(createData, () => {
-            chrome.windows.get(tab.windowId, (window) => {
-              if (window.id) {
-                chrome.windows.remove(tab.windowId, () => {
-                  if (chrome.runtime.lastError) {
-                    // console.error("Error removing window: ", chrome.runtime.lastError.message);
-                  } else {
-                    // console.log("Window removed successfully.");
-                  }
-                });
-              }
-            });
-          });
-        } else {
-          //console.error('No original window ID found for current window ID in popupWindowsInfo.');
-        }
-      } else {
-        console.error("popupWindowsInfo is empty or not properly structured.");
-      }
-    });
+    previewWindows.sendBack(tab).catch(console.error);
   }
-
   if (info.menuItemId === "showContextMenuItem") {
     // Send message to content script to handle preview
     chrome.tabs.sendMessage(tab.id, {
@@ -1150,31 +408,7 @@ function onMenuItemClicked(info, tab) {
   }
 }
 
-// Listener for popup window removal
-function windowRemovedListener(windowId) {
-  chrome.storage.local.get(["popupWindowsInfo", "isMac"], (result) => {
-    if (result.isMac) {
-      chrome.tabs.query({}, (tabs) => {
-        const existingIds = tabs.map((t) => t.id);
-        openPopups = openPopups.filter((id) => existingIds.includes(id));
-      });
-    }
-    const popupWindowsInfo = result.popupWindowsInfo || {};
-
-    for (const originWindowId in popupWindowsInfo) {
-      if (popupWindowsInfo[originWindowId][windowId]) {
-        delete popupWindowsInfo[originWindowId][windowId];
-
-        if (Object.keys(popupWindowsInfo[originWindowId]).length === 0) {
-          delete popupWindowsInfo[originWindowId];
-        }
-
-        chrome.storage.local.set({ popupWindowsInfo });
-        break;
-      }
-    }
-  });
-}
+chrome.contextMenus.onClicked.addListener(onMenuItemClicked);
 
 chrome.commands.onCommand.addListener((command) => {
   if (command === "clickModeToggle") {

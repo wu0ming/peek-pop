@@ -28,6 +28,8 @@ Instantly preview links with a simple double-click, without breaking your workfl
 
 # Usage
 
+The [preview-next development branch](docs/preview-next.md) adds configurable window reuse, isolated extension profiles on Windows, and in-preview domain settings.
+
 ### Installation
 
 <div align="left">

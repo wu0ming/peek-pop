@@ -14,6 +14,7 @@ export const configs = {
 
     'windowType': 'popup',
     'popupWindowsInfo': {},
+    'previewReuseMinutes': 5,
 
     'rememberPopupSizeAndPosition': false,
     'rememberPopupSizeAndPositionForDomain': false,
