@@ -110,8 +110,14 @@ body {
 }
 
 .site-summary dt,
+.site-help,
 #action-status {
     color: var(--muted);
+}
+
+.site-help {
+    margin: 0.4rem 0 0;
+    font-size: 0.75rem;
 }
 
 .site-summary dd,

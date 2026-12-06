@@ -1,4 +1,5 @@
 export const currentProfile = "current";
+export const defaultIsolatedProfile = "light";
 export const maxProfileRules = 100;
 
 export function normalizeProfile(value) {

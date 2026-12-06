@@ -1,3 +1,5 @@
+import { currentProfile, defaultIsolatedProfile } from "../preview-policy.js";
+
 const get = (id) => document.getElementById(id);
 const translate = (key) => chrome.i18n.getMessage(key);
 const section = get("site-settings");
@@ -8,7 +10,7 @@ const scope = get("site-scope");
 const pattern = get("site-pattern");
 const patternField = get("site-pattern-field");
 const status = get("action-status");
-const currentProfile = "current";
+const nativePermission = { permissions: ["nativeMessaging"] };
 const patterns = { exact: "", wildcard: "" };
 let tabId;
 let host;
@@ -19,7 +21,20 @@ function feedback(message, error = false) {
 }
 
 function profileLabel(value) {
-    return value === currentProfile ? translate("previewCurrentProfile") : value;
+    if (value === currentProfile) return translate("previewCurrentProfile");
+    return value === defaultIsolatedProfile ? translate("previewLightProfile") : value;
+}
+
+function syncProfileHint() {
+    get("site-profile-hint").textContent = translate(profile.value === currentProfile
+        ? "previewInheritedManageHint"
+        : "previewIsolatedManageHint");
+}
+
+async function ensureHelperAccess(selectedProfile) {
+    if (selectedProfile === currentProfile || await chrome.permissions.request(nativePermission)) return true;
+    feedback(translate("previewPermissionDenied"), true);
+    return false;
 }
 
 function updateSummary(data) {
@@ -71,6 +86,7 @@ get("open-options").addEventListener("click", async () => {
 });
 
 scope.addEventListener("change", updatePattern);
+profile.addEventListener("change", syncProfileHint);
 pattern.addEventListener("input", () => {
     patterns[scope.value] = pattern.value;
     pattern.setCustomValidity("");
@@ -90,6 +106,7 @@ form.addEventListener("submit", (event) => {
         profile: profile.value,
     };
     void run(async () => {
+        if (!await ensureHelperAccess(destination.profile)) return;
         const result = await request("save", destination);
         if (result?.ok) {
             updateSummary(result);
@@ -101,8 +118,12 @@ form.addEventListener("submit", (event) => {
 });
 
 get("site-manage").addEventListener("click", () => {
+    const selectedProfile = profile.value === currentProfile ? defaultIsolatedProfile : profile.value;
+    profile.value = selectedProfile;
+    syncProfileHint();
     void run(async () => {
-        const result = await request("manage", { profile: profile.value });
+        if (!await ensureHelperAccess(selectedProfile)) return;
+        const result = await request("manage", { profile: selectedProfile });
         if (result?.ok) window.close();
         else feedback(result?.error || translate("previewHostFailed"), true);
     });
@@ -118,11 +139,16 @@ async function init() {
         host = data.host;
         updateSummary(data);
         profile.replaceChildren(...data.profiles.map((name) => new Option(profileLabel(name), name)));
-        profile.value = data.matchedProfile;
-        patterns.exact = data.pattern;
-        patterns.wildcard = data.wildcardPattern || "";
+        const isInherited = data.matchedProfile === currentProfile;
+        profile.value = isInherited ? defaultIsolatedProfile : data.matchedProfile;
+        const isWildcard = data.matchedPattern?.startsWith("*.");
+        patterns.exact = isWildcard ? data.pattern : data.matchedPattern || data.pattern;
+        patterns.wildcard = isWildcard ? data.matchedPattern : data.wildcardPattern || "";
+        if (!isInherited && isWildcard) scope.value = "wildcard";
+        if (!isInherited && !data.matchedPattern) scope.value = "default";
         scope.querySelector('[value="wildcard"]').disabled = !patterns.wildcard;
         updatePattern();
+        syncProfileHint();
         section.hidden = false;
     } catch {
         feedback(translate("previewSettingsFailed"), true);

@@ -1,6 +1,7 @@
 import { talkToProfileHost } from "./native-preview.js";
 import {
   currentProfile,
+  defaultIsolatedProfile,
   maxProfileRules,
   normalizeDomainPattern,
   normalizeProfile,
@@ -30,6 +31,7 @@ function describeSettings(url, settings) {
     matchedPattern: rule?.pattern ?? null,
     profiles: [...new Set([
       currentProfile,
+      defaultIsolatedProfile,
       settings.defaultProfile,
       ...settings.rules.map((item) => item.profile),
     ])],
@@ -58,7 +60,7 @@ async function updateSettings(request, profile, url) {
   return describeSettings(url, settings);
 }
 
-export async function handleProfileEditor(request, sender, lookupPreview) {
+export async function handleProfileEditor(request, sender) {
   if (sender.id !== chrome.runtime.id ||
       sender.url !== chrome.runtime.getURL("action/action.html") ||
       !Number.isInteger(request.tabId)) {
@@ -80,6 +82,9 @@ export async function handleProfileEditor(request, sender, lookupPreview) {
 
   const profile = normalizeProfile(request.profile);
   if (!profile) return failure("previewInvalidProfile");
+  if (request.mode === "manage" && profile === currentProfile) {
+    return failure("previewIndependentOnly");
+  }
   if (profile !== currentProfile && !(await chrome.permissions.contains(nativePermission))) {
     return failure("previewPermissionRequired");
   }
@@ -89,21 +94,8 @@ export async function handleProfileEditor(request, sender, lookupPreview) {
     return task;
   }
   if (request.mode === "manage") {
-    if (profile === currentProfile) {
-      const preview = await lookupPreview(tab);
-      const windows = await chrome.windows.getAll({ windowTypes: ["normal"] });
-      const sameProfile = windows.filter((window) => !window.incognito);
-      const owner = sameProfile.find((window) =>
-        window.id === (preview?.originWindowId ?? tab.windowId),
-      ) || sameProfile[0];
-      const extensionsUrl = "chrome://extensions/";
-      if (owner) await chrome.tabs.create({ windowId: owner.id, url: extensionsUrl });
-      else await chrome.windows.create({ type: "normal", url: extensionsUrl });
-    } else {
-      const response = await talkToProfileHost({ profile, action: "manage" });
-      if (response?.ok !== true) return failure("previewHostFailed");
-    }
-    return { ok: true };
+    const response = await talkToProfileHost({ profile, action: "manage" });
+    return response?.ok === true ? { ok: true } : failure("previewHostFailed");
   }
   return { ok: false };
 }

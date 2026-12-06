@@ -166,7 +166,7 @@ async function handleMessage(request, sender) {
   const senderTab = sender.tab;
   switch (request.action) {
     case "peekProfileEditor":
-      return handleProfileEditor(request, sender, previewWindows.previewFor).catch(() => ({
+      return handleProfileEditor(request, sender).catch(() => ({
         ok: false,
         error: chrome.i18n.getMessage(request.mode === "manage" ? "previewHostFailed" : "previewSettingsFailed"),
       }));
