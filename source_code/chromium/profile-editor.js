@@ -59,20 +59,24 @@ async function updateSettings(request, profile, url) {
 }
 
 export async function handleProfileEditor(request, sender, lookupPreview) {
-  const tab = sender.tab;
-  if (sender.id !== chrome.runtime.id || sender.frameId !== 0 || !tab?.url || tab.incognito) {
+  if (sender.id !== chrome.runtime.id ||
+      sender.url !== chrome.runtime.getURL("action/action.html") ||
+      !Number.isInteger(request.tabId)) {
     return { ok: false };
   }
+  const tab = await chrome.tabs.get(request.tabId);
+  if (!tab?.active || !tab.url || tab.incognito) return { ok: false };
   const url = new URL(tab.url);
   if (url.protocol !== "http:" && url.protocol !== "https:") return { ok: false };
 
-  const preview = await lookupPreview(tab);
-  if (preview?.type !== "popup" || (await chrome.runtime.getPlatformInfo()).os !== "win") {
+  const host = normalizeDomainPattern(url.hostname);
+  if (!host || (await chrome.runtime.getPlatformInfo()).os !== "win") {
     return { ok: false };
   }
   const { previewProfiles } = await chrome.storage.local.get("previewProfiles");
   const settings = normalizeProfileSettings(previewProfiles);
   if (request.mode === "read") return describeSettings(url, settings);
+  if (request.host !== host) return failure("previewDomainChanged");
 
   const profile = normalizeProfile(request.profile);
   if (!profile) return failure("previewInvalidProfile");
@@ -86,7 +90,15 @@ export async function handleProfileEditor(request, sender, lookupPreview) {
   }
   if (request.mode === "manage") {
     if (profile === currentProfile) {
-      await chrome.tabs.create({ windowId: preview.originWindowId, url: "chrome://extensions/" });
+      const preview = await lookupPreview(tab);
+      const windows = await chrome.windows.getAll({ windowTypes: ["normal"] });
+      const sameProfile = windows.filter((window) => !window.incognito);
+      const owner = sameProfile.find((window) =>
+        window.id === (preview?.originWindowId ?? tab.windowId),
+      ) || sameProfile[0];
+      const extensionsUrl = "chrome://extensions/";
+      if (owner) await chrome.tabs.create({ windowId: owner.id, url: extensionsUrl });
+      else await chrome.windows.create({ type: "normal", url: extensionsUrl });
     } else {
       const response = await talkToProfileHost({ profile, action: "manage" });
       if (response?.ok !== true) return failure("previewHostFailed");

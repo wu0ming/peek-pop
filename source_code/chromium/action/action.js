@@ -114,8 +114,6 @@ function loadLinks() {
         const keepLinks = result.keepLinks === true;
 
         const linksContainer = document.getElementById('links');
-        const emptyMessage = document.getElementById('empty');
-
         linksContainer.innerHTML = '';
 
         // =========================
@@ -217,18 +215,6 @@ function loadLinks() {
 
         actionsContainer.appendChild(clearLink);
 
-        // Options
-        const optionsLink = document.createElement('a');
-
-        optionsLink.href = '../options/options.html';
-        optionsLink.textContent =
-            chrome.i18n.getMessage('options');
-
-        optionsLink.style.marginLeft = '10px';
-        optionsLink.classList.add('right-link');
-
-        actionsContainer.appendChild(optionsLink);
-
         linksContainer.appendChild(actionsContainer);
 
         linksContainer.appendChild(
@@ -287,14 +273,6 @@ function loadLinks() {
 
 document.addEventListener('DOMContentLoaded', function () {
     chrome.storage.local.get(['collectionEnable'], (result) => {
-        const collectionEnable = result.collectionEnable;
-
-        if (!collectionEnable) {
-            // Redirect to options.html
-            window.location.href = '../options/options.html';
-        } else {
-            // Continue with the rest of the code if collectionEnable is true
-            loadLinks(); // or any other function you want to run
-        }
+        if (result.collectionEnable) loadLinks();
     });
 });

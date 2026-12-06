@@ -3,19 +3,51 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Collection Action</title>
+    <title>Peek Pop</title>
     <link rel="stylesheet" href="action.css" />
-    <style>
-        #empty {
-            display: none; /* Hide by default */
-        }
-    </style>
 </head>
 <body>
+    <header class="action-header">
+        <strong>Peek Pop</strong>
+        <button id="open-options" class="action-button" type="button" data-message="previewAllSettings"></button>
+    </header>
+    <section id="site-settings" aria-labelledby="site-title" hidden>
+        <h1 id="site-title" data-message="previewSiteSettings"></h1>
+        <dl class="site-summary">
+            <dt data-message="previewSiteDomain"></dt><dd id="site-domain"></dd>
+            <dt data-message="previewSiteActive"></dt><dd id="site-active"></dd>
+            <dt data-message="previewSiteMatched"></dt><dd id="site-matched"></dd>
+        </dl>
+        <form id="site-form">
+            <fieldset>
+                <div class="site-fields">
+                    <label>
+                        <span data-message="previewRuleProfile"></span>
+                        <select id="site-profile"></select>
+                    </label>
+                    <label>
+                        <span data-message="previewRuleScope"></span>
+                        <select id="site-scope">
+                            <option value="exact" data-message="previewExactDomain"></option>
+                            <option value="wildcard" data-message="previewWildcardDomain"></option>
+                            <option value="default" data-message="previewGlobalDefault"></option>
+                        </select>
+                    </label>
+                </div>
+                <label id="site-pattern-field">
+                    <span data-message="previewRuleDomain"></span>
+                    <input id="site-pattern" type="text" spellcheck="false" autocomplete="off" required>
+                </label>
+                <div class="site-actions">
+                    <button class="action-button primary-action" type="submit" data-message="previewSaveSite"></button>
+                    <button id="site-manage" class="action-button" type="button" data-message="previewManageExtensions"></button>
+                </div>
+            </fieldset>
+        </form>
+    </section>
+    <p id="action-status" role="status"></p>
     <div id="links"></div>
-
-    <h1 id="popupAll" ></h1>
+    <script type="module" src="./preview-settings.js"></script>
     <script src="./action.js"></script>
-
 </body>
 </html>
